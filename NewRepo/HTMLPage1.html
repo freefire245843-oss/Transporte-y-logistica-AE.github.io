@@ -1,0 +1,242 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calculadora de Costos Logísticos</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background-color: #f4f7f6;
+            color: #333;
+        }
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            background-color: #fff;
+            padding: 25px;
+            border-radius: 8px;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+        }
+        h2 {
+            text-align: center;
+            color: #007bff;
+            border-bottom: 2px solid #eee;
+            padding-bottom: 10px;
+        }
+        .input-group, .select-group {
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        label {
+            font-weight: bold;
+            flex-basis: 30%;
+        }
+        select, input[type="text"] {
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 16px;
+            flex-grow: 1;
+        }
+        button {
+            padding: 10px 15px;
+            background-color: #28a745;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: background-color 0.3s;
+        }
+        button:hover {
+            background-color: #218838;
+        }
+        #viajes-list {
+            margin-top: 20px;
+            max-height: 250px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        #viajes-list div {
+            padding: 8px 0;
+            border-bottom: 1px dashed #eee;
+            display: flex;
+            justify-content: space-between;
+        }
+        #total-container {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #e9ecef;
+            border-radius: 4px;
+            text-align: center;
+        }
+        #total {
+            font-size: 24px;
+            font-weight: bold;
+            color: #dc3545;
+        }
+        .remove-btn {
+            background-color: #dc3545;
+            padding: 3px 8px;
+            font-size: 12px;
+            margin-left: 10px;
+        }
+        .remove-btn:hover {
+            background-color: #c82333;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h2>🚚 Calculadora de Viajes</h2>
+
+        <div class="select-group">
+            <label for="tabla-select">Seleccione la Tabla:</label>
+            <select id="tabla-select" onchange="resetCalculator()">
+                <option value="frio">9100 - FRIO (Azul)</option>
+                <option value="seco">9300 - SECO (Rojo)</option>
+            </select>
+        </div>
+
+        <div class="input-group">
+            <label for="codigo-input">Código de Viaje:</label>
+            <input type="text" id="codigo-input" placeholder="Ej: 1100-WC">
+            <button onclick="agregarViaje()">Agregar</button>
+        </div>
+
+        <div id="viajes-list">
+            </div>
+
+        <div id="total-container">
+            Total Acumulado: <span id="total">$0.00</span>
+        </div>
+        
+        <button onclick="resetCalculator()" style="width: 100%; margin-top: 15px; background-color: #6c757d;">Limpiar Lista</button>
+    </div>
+
+    <script>
+        // --- BASE DE DATOS TRANSCRITA (JSON) ---
+        const PRECIOS = {
+            frio: {
+                "1100-WC": 3500, "1200-SV": 5400, "1300-SI": 5400, "1400-EN": 3700,
+                "1500-ST": 13800, "1600-NC": 3500, "1700-RC": 3000, "1800 IN": 3900,
+                "1900-ES": 3900, "2000-LA": 5800, "2100 P27": 3400, "2200-BN": 6800,
+                "2300 PRO": 3500, "2400-OZ": 5400, "2500-VM": 3900, "2700-LUP": 2500,
+                "2800-CHA": 5800, "2900-HIP": 5000, "3000-PON": 13900, "3200-JM": 4000,
+                "3300-IV": 10000, "3400-CRO": 5200, "3500-SC": 4400, "3600-NACO": 3900,
+                "3700-ALC": 2200, "3900-SFM": 11400, "4200-STI ZF": 14900
+            },
+            seco: {
+                "1100-WC": 4000, "1200-SV": 3100, "1300-SI": 3100, "1400-EN": 4400,
+                "1500-ST": 14300, "1600-NC": 4100, "1700-RC": 4600, "1800 IN": 4200,
+                "1900-ES": 4100, "2000-LA": 2800, "2100 P27": 4400, "2200-BN": 11000,
+                "2300 PRO": 4100, "2400-OZ": 3500, "2500-VM": 4000, "2700-LUP": 4100,
+                "2800-CHA": 3500, "2900-HIP": 2600, "3000-PON": 14200, "3200-JM": 4200,
+                "3300-LV": 12400, "3400-CRO": 2900, "3500-SC": 8100, "3600-NACO": 3900,
+                "3700-ALC": 6600, "3900-SFM": 13300, "4200-STI ZF": 15100
+            }
+        };
+
+        let viajes = [];
+        const inputCodigo = document.getElementById('codigo-input');
+        const listaDiv = document.getElementById('viajes-list');
+        const totalSpan = document.getElementById('total');
+        const tablaSelect = document.getElementById('tabla-select');
+
+        // Función de utilidad para buscar precios de forma flexible
+        function buscarPrecio(codigo, tabla) {
+            const tablaActiva = PRECIOS[tabla];
+            const codigoNormalizado = codigo.toUpperCase().replace(/[-\s]/g, '');
+
+            // Búsqueda directa
+            if (tablaActiva.hasOwnProperty(codigo.toUpperCase())) {
+                return tablaActiva[codigo.toUpperCase()];
+            }
+
+            // Búsqueda flexible (por si omiten guiones o espacios)
+            for (const key in tablaActiva) {
+                if (key.toUpperCase().replace(/[-\s]/g, '') === codigoNormalizado) {
+                    return tablaActiva[key];
+                }
+            }
+            return null;
+        }
+
+        // Agrega el viaje al carrito
+        function agregarViaje() {
+            const codigo = inputCodigo.value.trim();
+            const tabla = tablaSelect.value;
+            
+            if (!codigo) return;
+
+            const precio = buscarPrecio(codigo, tabla);
+
+            if (precio !== null) {
+                viajes.push({ codigo: codigo.toUpperCase(), precio: precio });
+                inputCodigo.value = ''; // Limpiar el input
+                inputCodigo.focus();    // Mantener el foco para entrada rápida
+                actualizarLista();
+            } else {
+                alert(Error: El código '${codigo.toUpperCase()}' no se encontró en la tabla de ${tabla.toUpperCase()}.);
+                inputCodigo.select(); // Seleccionar texto para corrección
+            }
+        }
+
+        // Elimina un viaje por índice
+        function removerViaje(index) {
+            viajes.splice(index, 1);
+            actualizarLista();
+        }
+
+        // Actualiza el HTML de la lista y el total
+        function actualizarLista() {
+            listaDiv.innerHTML = '';
+            let total = 0;
+
+            viajes.forEach((viaje, index) => {
+                total += viaje.precio;
+                
+                const viajeDiv = document.createElement('div');
+                viajeDiv.innerHTML = `
+                    <span>${viaje.codigo}</span>
+                    <span>
+                        $${viaje.precio.toLocaleString('es-ES', { minimumFractionDigits: 2 })}
+                        <button class="remove-btn" onclick="removerViaje(${index})">X</button>
+                    </span>
+                `;
+                listaDiv.appendChild(viajeDiv);
+            });
+
+            totalSpan.textContent = $${total.toLocaleString('es-ES', { minimumFractionDigits: 2 })};
+        }
+
+        // Reinicia toda la aplicación
+        function resetCalculator() {
+            if (confirm("¿Estás seguro que deseas limpiar toda la lista de viajes?")) {
+                viajes = [];
+                actualizarLista();
+                inputCodigo.value = '';
+                inputCodigo.focus();
+            }
+        }
+
+        // Permite agregar con la tecla Enter
+        document.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter' && e.target.id === 'codigo-input') {
+                agregarViaje();
+            }
+        });
+
+        // Inicializar la lista al cargar
+        actualizarLista();
+
+    </script>
+</body>
+</html>
